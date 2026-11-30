@@ -829,12 +829,12 @@ def addAudioNode(address)->bool:
         LOGGER.info('AudioNode already exists ...')
     #    return False
     #else:
-        name = 'AudioPlayer'
-        LOGGER.info('Adding AudioPlayer node')
-        node = AudioPlayerNode(polyglot, address, address, name)
-        polyglot.addNode(node)
-        udAudioPlayer.query(node)
-        return True
+    name = 'AudioPlayer'
+    LOGGER.info('Adding AudioPlayer node')
+    node = AudioPlayerNode(polyglot, address, address, name)
+    polyglot.addNode(node)
+    udAudioPlayer.query(node)
+    return True
 
 def get_tts_elements(dictionary, pattern="tts_*"):
     regex = re.compile(pattern)
