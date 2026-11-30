@@ -827,8 +827,8 @@ def addAudioNode(address)->bool:
         address = "0"
     if polyglot.getNode(address):
         LOGGER.info('AudioNode already exists ...')
-        return False
-    else:
+    #    return False
+    #else:
         name = 'AudioPlayer'
         LOGGER.info('Adding AudioPlayer node')
         node = AudioPlayerNode(polyglot, address, address, name)
