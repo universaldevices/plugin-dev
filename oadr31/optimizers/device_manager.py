@@ -8,7 +8,7 @@ import asyncio
 import os
 from typing import Any
 from nucore import Node
-from nucore import Profile
+from nucore import Profile, PromptFormatTypes
 from iox import IoXWrapper
 from udi_interface import LOGGER
 import xml.etree.ElementTree as ET
@@ -24,6 +24,8 @@ import threading
 from oadr30.datetime_util import get_current_utc_time
 
 SUBSCRIPTION_COMPLETE_TIMEOUT = 3
+IOX_CREDENTIALS_TIMEOUT = 30
+PLUGIN_FAMILY = "10"
 
 class DeviceManagerState(threading.Event):
     def __init__(self):
@@ -78,7 +80,7 @@ class DeviceManagerState(threading.Event):
 class DeviceManager:
     def __init__(self, poly ):
         self.poly = poly
-        self.iox = IoXWrapper(json_output=True, poly=self.poly)
+        self.iox = IoXWrapper(json_output=True, poly=self.poly, prompt_format_type=PromptFormatTypes.PROFILE)
         self.profile = Profile(timestamp="", families=[])
         self.thermostats={}
         self.dimmers={}
@@ -86,6 +88,7 @@ class DeviceManager:
         self.ven=None
         self._state=DeviceManagerState()
         self.disable_optimization=False
+        self._missing_nodedefs=set()
 
     def update_settings(self, settings: VENSettings): 
         """
@@ -134,14 +137,33 @@ class DeviceManager:
         return self._state.should_subscribe() 
 
     
+    def wait_for_credentials(self, timeout: float = IOX_CREDENTIALS_TIMEOUT) -> bool:
+        """
+        Waits for Polyglot to provide the IoX connection info (base_url/username/password).
+        Returns False if the hub reported it is inaccessible or the timeout expires.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            if getattr(self.iox, "unauthorized", False):
+                LOGGER.error("IoX credentials unavailable: Polyglot reported the hub is not accessible")
+                return False
+            if all(hasattr(self.iox, attr) for attr in ("base_url", "username", "password")):
+                return True
+            if time.monotonic() >= deadline:
+                LOGGER.error(f"Timed out after {timeout}s waiting for IoX credentials from Polyglot")
+                return False
+            time.sleep(0.5)
+
     def subscribe_events(self):
         if not self.should_subscribe():
             return
+        if not self.wait_for_credentials():
+            return
         try:
-            threading.Thread(target=asyncio.run, args=(self.iox.subscribe_events(
+            self.iox.subscribe_events(
                 on_message_callback=self.__on_message__,
                 on_connect_callback=self.__on_connect__,
-                on_disconnect_callback=self.__on_disconnect__),)).start()
+                on_disconnect_callback=self.__on_disconnect__)
         except Exception as ex:
             LOGGER.error(f"Failed to subscribe to events: {str(ex)}")   
 
@@ -151,16 +173,18 @@ class DeviceManager:
         """
         self.disable_optimization = disable
 
-    def update_profiles(self):
+    async def update_profiles(self):
         """
         Updates the device profiles by fetching the latest data from the iox controller
         """
+        if not await asyncio.to_thread(self.wait_for_credentials):
+            return False
         try:
-            if not self.profile.load_from_json(self.iox.get_profiles()):
+            if not self.profile.load_from_json(await self.iox.get_profiles()):
                 LOGGER.error("Failed to load profiles from JSON data")
                 return False
             
-            response = self.iox.get_nodes()
+            response = await self.iox.get_nodes()
             if response is None:
                LOGGER.error("Failed to fetch nodes from URL") 
                return False 
@@ -188,28 +212,19 @@ class DeviceManager:
                     continue
                 if node.pnode is not None and node.address != node.pnode:
                     continue
+                if str(node.family) == PLUGIN_FAMILY:
+                    continue
 
                 node_def = self.__get_node_definitions__(node)
                 if not node_def:
                     continue
-                for prop in node_def.properties:
-                    if prop.id == "CLISPC" or prop.id == "CLISPH":
-                        self.thermostats[node.address] = ThermostatOptimizer(self.ven_settings, node, self.iox)
-                        break
-                    elif prop.id == "OL" or prop.id == "RR":
-                        self.dimmers[node.address] = DimmerOptimizer(self.ven_settings, node,  self.iox)
-                        break 
-                    else:
-                        for cmd in node_def.cmds.accepts:
-                            if cmd.id == "DON" or cmd.id == "DFON":
-                                #make sure we don't also have OL and RR
-                                for cmd in node_def.cmds.accepts:
-                                    if cmd.id == "OL" or cmd.id == "RR":
-                                        self.dimmers[node.address] = DimmerOptimizer(self.ven_settings, node,  self.iox)
-                                        break
-                                if node.address not in self.dimmers.keys():    
-                                    self.switches[node.address] = SwitchOptimizer(self.ven_settings, node,  self.iox)
-                                    break
+                props = node_def.properties or {}
+                if "CLISPC" in props or "CLISPH" in props:
+                    self.thermostats[node.address] = ThermostatOptimizer(self.ven_settings, node, self.iox)
+                elif "OL" in props or "RR" in props:
+                    self.dimmers[node.address] = DimmerOptimizer(self.ven_settings, node,  self.iox)
+                elif any(cmd.id in ("DON", "DFON") for cmd in node_def.cmds.accepts):
+                    self.switches[node.address] = SwitchOptimizer(self.ven_settings, node,  self.iox)
         except Exception as ex:
             import traceback
             tb = traceback.format_exc()
@@ -229,11 +244,13 @@ class DeviceManager:
         if not node:
             LOGGER.error("Node is None, cannot get node definitions")
             return None
+        key= f"{node.node_def_id}.{node.family}.{node.instance}"
         try:
-            key= f"{node.node_def_id}.{node.family}.{node.instance}"
             return self.profile.lookup[key]
         except Exception as ex:
-            LOGGER.warning(f"Failed to get node definitions for {node.address}: {str(ex)}")
+            if node.address not in self._missing_nodedefs:
+                self._missing_nodedefs.add(node.address)
+                LOGGER.debug(f"No node definition for {node.address} ({key}); not an optimization target")
             return None
 
     async def __process_ven__(self, message):
@@ -286,7 +303,7 @@ class DeviceManager:
                     del self.switches[node_address]
             elif action == "ND" :
                 #reprocess devices
-                self.update_profiles(False)
+                await self.update_profiles()
             elif action == "EN":
                 eventInfo = message.get('eventInfo', None)
                 if eventInfo is None:
@@ -304,7 +321,7 @@ class DeviceManager:
                         del self.switches[node_address]
                 else:
                     #reprocess devices
-                    self.update_profiles(False) 
+                    await self.update_profiles() 
 
         except Exception as ex:
             LOGGER.error(f"Error processing node update for {node_address}: {str(ex)}")

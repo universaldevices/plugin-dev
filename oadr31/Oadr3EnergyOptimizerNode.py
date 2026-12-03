@@ -13,10 +13,9 @@ class Oadr3EnergyOptimizerNode(udi_interface.Node):
         'name': 'Notify DR Events'}, {'driver': 'DEVOPT', 'value': 0, 'uom':
         25, 'name': 'Notify Device States'}]
 
-    def __init__(self, polyglot, plugin, controller='oadr31controll',
+    def __init__(self, polyglot, controller='oadr31controll',
         address='oadr3ven', name='Oadr3 Energy Optimizer'):
         super().__init__(polyglot, controller, address, name)
-        self.plugin = plugin
 
     def getUOM(self, driver: str):
         try:

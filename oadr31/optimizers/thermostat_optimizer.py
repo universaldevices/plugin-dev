@@ -89,17 +89,10 @@ class ThermostatOptimizer(BaseOptimizer):
         if self.node is None or self.node.node_def is None or self.node.node_def.properties is None:
             return False, False
 
-        has_cool = False
-        has_heat = False
-        for prop in self.node.node_def.properties:
-            if prop.id == "CLISPC":
-                has_cool = True
-            elif prop.id == "CLISPH":
-                has_heat = True
-
-        return has_cool, has_heat
+        props = self.node.node_def.properties
+        return "CLISPC" in props, "CLISPH" in props
     
-    def _adjust_setpoints(self, cool_value:float, heat_value:float): 
+    async def _adjust_setpoints(self, cool_value:float, heat_value:float): 
         """
         Generate command to set thermostat setpoints.
         
@@ -141,7 +134,7 @@ class ThermostatOptimizer(BaseOptimizer):
             })
 
         if len(commands) > 0:
-            response = self.iox.send_commands(commands)
+            response = await self.iox.send_commands(commands)
             if response is None or len(response) == 0:
                 self.print ('failed to send setpoint adjustment commands to IoX.')
                 #return None, None
@@ -219,7 +212,7 @@ class ThermostatOptimizer(BaseOptimizer):
                 self._notify_device_ops(msg)
 
         # now adjust the thermostats
-        new_cool_sp, new_heat_sp = self._adjust_setpoints(target_cool_sp, target_heat_sp)
+        new_cool_sp, new_heat_sp = await self._adjust_setpoints(target_cool_sp, target_heat_sp)
         if new_cool_sp is not None:
             self.history.insert(self._get_device_name(), "Cool Setpoint", grid_state=grid_state, requested_value=new_cool_sp,
                                    current_value=self.current_cool_sp, opt_status="Optimized")
@@ -243,7 +236,7 @@ class ThermostatOptimizer(BaseOptimizer):
         target_cool_sp = self.initial_cool_sp if self.initial_cool_sp is not None else self.cool_baseline + offset
         target_heat_sp = self.initial_heat_sp if self.initial_heat_sp is not None else self.heat_baseline - offset
 
-        new_cool_sp, new_heat_sp = self._adjust_setpoints(target_cool_sp, target_heat_sp)
+        new_cool_sp, new_heat_sp = await self._adjust_setpoints(target_cool_sp, target_heat_sp)
         if new_cool_sp is not None:
             self.history.insert(self._get_device_name(), "Cool Setpoint", grid_state=GridState.NORMAL, requested_value=new_cool_sp,
                                    current_value=self.current_cool_sp, opt_status="Reset to Initial")

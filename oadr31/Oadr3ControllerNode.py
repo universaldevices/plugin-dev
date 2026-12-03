@@ -1,23 +1,21 @@
 
-import udi_interface, os, shutil, sys, json, time, threading
+import asyncio, udi_interface, os, shutil, sys, json, time, threading
 from udi_interface import OAuth
 LOGGER = udi_interface.LOGGER
 Custom = udi_interface.Custom
-from ioxplugin import Plugin, OAuthService
 
 DATA_PATH='./data'
 from Oadr3EnergyOptimizerNode import Oadr3EnergyOptimizerNode
 class Oadr3ControllerNode(udi_interface.Node):
-    id = 'oadr3controlle'
+    id = 'oadr31controll'
     """This is a list of properties that were defined in the nodedef"""
     drivers = [{'driver': 'ST', 'value': 0, 'uom': 25, 'name': 'Status'}]
     children = [{'node_class': 'Oadr3EnergyOptimizerNode', 'id': 'oadr3ven',
-        'name': 'Oadr3 Energy Optimizer', 'parent': 'oadr3controlle'}]
+        'name': 'Oadr3 Energy Optimizer', 'parent': 'oadr31controll'}]
 
-    def __init__(self, polyglot, plugin, controller='oadr3controlle',
-        address='oadr3controlle', name='Oadr3 Controller'):
+    def __init__(self, polyglot, controller='oadr31controll',
+        address='oadr31controll', name='Oadr3 Controller'):
         super().__init__(polyglot, controller, address, name)
-        self.plugin = plugin
         self.Parameters = Custom(polyglot, 'customparams')
         self.poly.addNode(self, conn_status='ST')
         self.oauthService = None
@@ -34,7 +32,6 @@ class Oadr3ControllerNode(udi_interface.Node):
         self.poly.subscribe(polyglot.DISCOVER, self.discover)
         self.poly.subscribe(polyglot.BONJOUR, self.__bonjourHandler)
         self.configDone = threading.Condition()
-        self.__initOAuth()
         self.configDoneAlready = False
 
     def getUOM(self, driver: str):
@@ -45,11 +42,6 @@ class Oadr3ControllerNode(udi_interface.Node):
             return None
         except Exception as ex:
             return None
-
-    def __initOAuth(self):
-        if self.plugin and self.plugin.meta and self.plugin.meta.getEnableOAUTH2():
-            self.oauthService = OAuthService(self.polyglot)
-            self.poly.subscribe(polyglot.OAUTH, self.__oauthHandler)
 
     def __configHandler(self, param):
         try:
@@ -87,7 +79,6 @@ class Oadr3ControllerNode(udi_interface.Node):
                         return False
             if self.start():
                 self.__addAllNodes()
-                self.poly.updateProfile()
                 self.__updateStatus(1, True) 
                 return True
             else:
@@ -118,15 +109,14 @@ class Oadr3ControllerNode(udi_interface.Node):
             config = {}
             config['nodes'] = []
 
-        if self.plugin.areNodesStatic():
-            for child in self.children:
-                try:
-                    config['nodes'].append({'nodeDefId': child['id'], 'address':
-                    child['id'], 'name': child['name'],
-                    'primaryNode': child['parent']})
-                except Exception as ex:
-                    LOGGER.error(str(ex))
-                    return
+        for child in self.children:
+            try:
+                config['nodes'].append({'nodeDefId': child['id'], 'address':
+                child['id'], 'name': child['name'],
+                'primaryNode': child['parent']})
+            except Exception as ex:
+                LOGGER.error(str(ex))
+                return
 
         for node in config['nodes']:
             if node['nodeDefId'] == self.id:
@@ -151,7 +141,7 @@ class Oadr3ControllerNode(udi_interface.Node):
                 return False 
             node_address=self.getNodeAddress(node_info['nodeDefId'])
             cls = globals()[node_class]
-            node = cls(self.poly, self.plugin, node_info['primaryNode'], node_address, node_info['name'])
+            node = cls(self.poly, node_info['primaryNode'], node_address, node_info['name'])
             if node is None:
                 LOGGER.error(f'invalid noddef id ...')
                 return False
@@ -187,20 +177,10 @@ class Oadr3ControllerNode(udi_interface.Node):
 
     def __configDoneHandler(self):
         rc = False
-        if self.oauthService:
-            # First check if user has authenticated
-            try:
-                self.oauthService.getAccessToken()
-                # If getAccessToken did raise an exception, then proceed with device discovery
-                rc = self.processConfigDone()
-
-            except ValueError as err:
-                LOGGER.warning('Access token is not yet available. Please authenticate.')
-                polyglot.Notices['auth'] = 'Please initiate authentication using the Authenticate Buttion'
-                return False
         with self.configDone:
             self.configDoneAlready = True
             self.configDone.notifyAll()
+            rc = True
         return rc
 
     def __customNSHandler(self, key, data):
@@ -214,16 +194,6 @@ class Oadr3ControllerNode(udi_interface.Node):
                 LOGGER.error(ex)
         else:
             self.customParamHandler(key, data)
-
-    def __oauthHandler(self, token):
-        if not self.oauthService:
-            return 
-        # This provides the oAuth config (key='oauth') and saved oAuth tokens (key='oauthTokens))
-        try:
-            self.oauthService.oauthHandler(token)
-        except Exception as ex:
-            LOGGER.error(ex)
-
 
     def __updateStatus(self, value, force: bool):
         return self.setDriver("ST", value, 2, force)
@@ -277,25 +247,6 @@ class Oadr3ControllerNode(udi_interface.Node):
         return self.poly.getNode(address)
 
     
-    def addNode(self, address:str, nodeDefId:str, name:str, parent:str=None):
-        """
-        "Call this method to create dynamic node. The parent will always be the controller 
-        "for this node
-        """
-        if address == None or nodeDefId == None:
-            LOGGER.error("need address and nodeDefId ...")
-            return False
-
-        if parent == None:
-            parent = address  
-
-        nodeInfo={}
-        nodeInfo['primaryNode']=parent
-        nodeInfo['address']=address
-        nodeInfo['name']=name
-        nodeInfo['nodeDefId']=nodeDefId
-        return self.__addNodeFromConfig(nodeInfo)
-
     #####################
     ###### OAUTH ########
     #####################
@@ -373,7 +324,7 @@ class Oadr3ControllerNode(udi_interface.Node):
         if node:
             node.set_settings()
             self.device_manager.update_settings(node.get_settings())
-            self.device_manager.update_profiles()
+            asyncio.run(self.device_manager.update_profiles())
             node.queryAll()
             while self.device_manager.should_subscribe():
                 self.device_manager.subscribe_events()
@@ -620,6 +571,9 @@ class Oadr3ControllerNode(udi_interface.Node):
                 timeSeries = events.getTimeSeries()
                 if not timeSeries:
                     LOGGER.error("failed getting the time series for the event")
+                    if not getattr(self, '_logged_bad_events', False):
+                        self._logged_bad_events = True
+                        LOGGER.error(f"TS-DIAG raw events from VTN: {json.dumps(list(events), default=str)[:4000]}")
                     return False
 
                 for ts in timeSeries:

@@ -52,7 +52,7 @@
 </accepts>
 </cmds>
 </nodedef>
-<nodedef id="oadr3controlle" nls="oadr3controlle">
+<nodedef id="oadr31controll" nls="oadr31controll">
 <sts>
 <st id="ST" editor="CTL_BOOL" />
 </sts>

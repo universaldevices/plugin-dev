@@ -75,7 +75,7 @@ class SwitchOptimizer(BaseOptimizer):
         
         return False
     
-    def _adjust_level(self, level:float): 
+    async def _adjust_level(self, level:float): 
         """
         Generate command to set the switch state 
         
@@ -95,7 +95,7 @@ class SwitchOptimizer(BaseOptimizer):
             })
 
         if len(commands) > 0: 
-            response = self.iox.send_commands(commands)
+            response = await self.iox.send_commands(commands)
             if response is None or len(response) == 0:
                 self.print ('failed to send switch command to IoX.')
             #    return None
@@ -121,7 +121,7 @@ class SwitchOptimizer(BaseOptimizer):
             while self.duty_cycle_running:
                 # Turn OFF
                 if off_seconds > 0 and self.duty_cycle_running:
-                    self._adjust_level(0)
+                    await self._adjust_level(0)
                     self.last_applied_state = 0
                     try:
                         await asyncio.sleep(off_seconds)
@@ -130,7 +130,7 @@ class SwitchOptimizer(BaseOptimizer):
                 
                 # Turn ON
                 if on_seconds > 0:
-                    self._adjust_level(1)
+                    await self._adjust_level(1)
                     self.last_applied_state = 1
                     try:
                         await asyncio.sleep(on_seconds)
@@ -139,7 +139,7 @@ class SwitchOptimizer(BaseOptimizer):
                 
         except asyncio.CancelledError:
             self.print(f"duty cycle cancelled for {self.node.name}")
-            self._adjust_level(0)  # Turn off when stopping
+            await self._adjust_level(0)  # Turn off when stopping
             raise
     
     async def _start_duty_cycle(self, duty_cycle_percent: int):
@@ -147,14 +147,14 @@ class SwitchOptimizer(BaseOptimizer):
         if duty_cycle_percent >= 100:
             # Full power - just turn on
             await self._stop_duty_cycle()
-            self._adjust_level(1)
+            await self._adjust_level(1)
             self.last_applied_state = 1
             return
         
         if duty_cycle_percent <= 0:
             # No power - turn off
             await self._stop_duty_cycle()
-            self._adjust_level(0)
+            await self._adjust_level(0)
             self.last_applied_state = 0
             return
         
@@ -176,7 +176,7 @@ class SwitchOptimizer(BaseOptimizer):
             except asyncio.CancelledError:
                 pass
         if self.initial_state is not None: 
-            self._adjust_level(1 if self.initial_state>0 else 0)  # Ensure off
+            await self._adjust_level(1 if self.initial_state>0 else 0)  # Ensure off
             self.last_applied_state = self.initial_state
             self.history.insert(
                 self._get_device_name(), 

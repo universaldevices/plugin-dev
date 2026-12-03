@@ -59,7 +59,7 @@ class DimmerOptimizer(BaseOptimizer):
         
         return False
     
-    def _adjust_level(self, level:float): 
+    async def _adjust_level(self, level:float): 
         """
         Generate command to set the dimmer level 
         
@@ -88,7 +88,7 @@ class DimmerOptimizer(BaseOptimizer):
             })
 
         if len(commands) > 0: 
-            response = self.iox.send_commands(commands)
+            response = await self.iox.send_commands(commands)
             if response is None or len(response) == 0:
                 self.print ('failed to send dimmer adjustment commands to IoX.')
                # return None
@@ -134,7 +134,7 @@ class DimmerOptimizer(BaseOptimizer):
                 self._notify_device_ops(msg)
             
         # now adjust the dimmer level
-        new_level = self._adjust_level(target_level)
+        new_level = await self._adjust_level(target_level)
         if new_level is not None:
             self.history.insert(self._get_device_name(), "Dimmer Level", grid_state=grid_state, requested_value=new_level,
                                    current_value=self.current_dimmer_level, opt_status="Optimized")
@@ -149,7 +149,7 @@ class DimmerOptimizer(BaseOptimizer):
         offset = self.get_offset_for_state(GridState.NORMAL)
         # Calculate target setpoints
         target_level = self.initial_dimmer_level if self.initial_dimmer_level is not None else self.light_level_baseline - offset
-        new_level = self._adjust_level(target_level)
+        new_level = await self._adjust_level(target_level)
         if new_level is not None:
             self.history.insert(self._get_device_name(), "Dimmer Level", grid_state=GridState.NORMAL, requested_value=new_level,
                                    current_value=self.current_dimmer_level, opt_status="Reset to Baseline")

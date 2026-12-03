@@ -1,0 +1,111 @@
+{
+  "editors": [
+    {
+      "id": "ghg",
+      "ranges": [{ "uom": "108", "min": 0, "max": 1, "prec": 4, "step": 0.01 }]
+    },
+    {
+      "id": "price",
+      "ranges": [{ "uom": "103", "min": -10, "max": 10, "prec": 4, "step": 0.001 }]
+    },
+    {
+      "id": "comfort_level",
+      "ranges": [{
+        "uom": "25",
+        "subset": "0-1",
+        "names": { "0": "Max Comfort (Least Savings)", "1": "Max Savings (Least Comfort)" }
+      }]
+    },
+    {
+      "id": "current_grid_status",
+      "ranges": [{
+        "uom": "25",
+        "subset": "0-3",
+        "names": { "0": "Normal", "1": "Moderate", "2": "High", "3": "DR" }
+      }]
+    },
+    {
+      "id": "price_push",
+      "ranges": [{
+        "uom": "25",
+        "subset": "0-3",
+        "names": { "0": "None", "1": "Moderate and Above", "2": "High", "3": "All" }
+      }]
+    },
+    {
+      "id": "dr_push",
+      "ranges": [{ "uom": "25", "subset": "0-1", "names": { "0": "Yes", "1": "No" } }]
+    },
+    {
+      "id": "device_opt_push",
+      "ranges": [{ "uom": "25", "subset": "0-1", "names": { "0": "Yes", "1": "No" } }]
+    },
+    {
+      "id": "CTL_BOOL",
+      "ranges": [{ "uom": "25", "subset": "0-1", "names": { "0": "Disconnected", "1": "Connected" } }]
+    }
+  ],
+  "linkdefs": [],
+  "nodedefs": [
+    {
+      "id": "oadr3ven",
+      "name": "Oadr3 Energy Optimizer",
+      "icon": "EnergyMonitor",
+      "properties": [
+        { "id": "ST", "name": "Price", "editor": "price" },
+        { "id": "GHG", "name": "GHG", "editor": "ghg" },
+        { "id": "CL", "name": "Comfort Level", "editor": "comfort_level" },
+        { "id": "CGS", "name": "Current Grid Status", "editor": "current_grid_status" },
+        { "id": "PRPUSH", "name": "Notify Price Changes", "editor": "price_push" },
+        { "id": "DRPUSH", "name": "Notify DR Events", "editor": "dr_push" },
+        { "id": "DEVOPT", "name": "Notify Device States", "editor": "device_opt_push" }
+      ],
+      "cmds": {
+        "sends": [],
+        "accepts": [
+          {
+            "id": "CL",
+            "name": "Comfort Level",
+            "native": "false",
+            "parameters": [{ "id": "CL", "editor": "comfort_level", "init": "CL", "name": "ComfortLevel" }]
+          },
+          {
+            "id": "PRPUSH",
+            "name": "Notify Price Changes",
+            "native": "false",
+            "parameters": [{ "id": "PRPUSH", "editor": "price_push", "init": "PRPUSH", "name": "NotifyPriceChanges" }]
+          },
+          {
+            "id": "DRPUSH",
+            "name": "Notify DR Events",
+            "native": "false",
+            "parameters": [{ "id": "DRPUSH", "editor": "dr_push", "init": "DRPUSH", "name": "NotifyDREvents" }]
+          },
+          {
+            "id": "DEVOPT",
+            "name": "Notify Device States",
+            "native": "false",
+            "parameters": [{ "id": "DEVOPT", "editor": "device_opt_push", "init": "DEVOPT", "name": "NotifyDeviceStates" }]
+          }
+        ]
+      },
+      "links": { "ctl": [], "rsp": [] }
+    },
+    {
+      "id": "oadr31controll",
+      "name": "Oadr31 Controller",
+      "icon": "GenericCtl",
+      "properties": [
+        { "id": "ST", "name": "Status", "editor": "CTL_BOOL" }
+      ],
+      "cmds": {
+        "sends": [],
+        "accepts": [
+          { "id": "discover", "name": "Discover", "native": "false" },
+          { "id": "x_query", "name": "Query", "native": "false" }
+        ]
+      },
+      "links": { "ctl": [], "rsp": [] }
+    }
+  ]
+}
