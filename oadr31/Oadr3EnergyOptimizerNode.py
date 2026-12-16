@@ -6,6 +6,7 @@ class Oadr3EnergyOptimizerNode(udi_interface.Node):
     """This is a list of properties that were defined in the nodedef"""
     drivers = [{'driver': 'ST', 'value': 0, 'uom': 103, 'name': 'Price'}, {
         'driver': 'GHG', 'value': 0, 'uom': 108, 'name': 'GHG'}, {'driver':
+        'DSP', 'value': None, 'uom': 30, 'name': 'Dispatch Setpoint'}, {'driver':
         'CL', 'value': 0, 'uom': 25, 'name': 'Comfort Level'}, {'driver':
         'CGS', 'value': 0, 'uom': 25, 'name': 'Current Grid Status'}, {
         'driver': 'PRPUSH', 'value': 0, 'uom': 25, 'name':
@@ -43,6 +44,15 @@ class Oadr3EnergyOptimizerNode(udi_interface.Node):
 
     def getGHG(self):
         return self.getDriver("GHG")
+
+    def updateDispatch(self, value, force: bool=None, text: str=None):
+        """value is in kW. None shows n/a"""
+        if value is not None:
+            value = round(float(value), 4)
+        return self.setDriver("DSP", value, True, force, 30, text)
+
+    def getDispatch(self):
+        return self.getDriver("DSP")
 
     def updateComfortLevel(self, value, force: bool=None, text: str=None):
         return self.setDriver("CL", value, 25, force, text)
@@ -139,6 +149,7 @@ class Oadr3EnergyOptimizerNode(udi_interface.Node):
     def queryAll(self):
         self.queryPrice()
         self.queryGHG()
+        self.queryDispatch()
         self.queryComfortLevel()
         self.queryCurrentGridStatus()
         self.queryNotifyPriceChanges()
@@ -163,6 +174,12 @@ class Oadr3EnergyOptimizerNode(udi_interface.Node):
     def queryGHG(self):
         try:
             return self.updateGHG(self.settings.get('GHG', 0))
+        except:
+            return False
+
+    def queryDispatch(self):
+        try:
+            return self.updateDispatch(self.getDispatch(), True)
         except:
             return False
 

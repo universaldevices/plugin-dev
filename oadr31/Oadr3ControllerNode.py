@@ -6,6 +6,7 @@ Custom = udi_interface.Custom
 
 DATA_PATH='./data'
 from Oadr3EnergyOptimizerNode import Oadr3EnergyOptimizerNode
+from event_log import EVENT_LOG
 class Oadr3ControllerNode(udi_interface.Node):
     id = 'oadr31controll'
     """This is a list of properties that were defined in the nodedef"""
@@ -428,6 +429,7 @@ class Oadr3ControllerNode(udi_interface.Node):
         self.last_price=0.0
         self.price_scale=1.0
         self.isInDR = False
+        self.dispatch_active = False
         try:
             if 'VTN Base URL' in params:
                 self.vtn_base_url=params['VTN Base URL']
@@ -567,6 +569,8 @@ class Oadr3ControllerNode(udi_interface.Node):
             self.device_manager.wait_sub_complete()
 
             events = self.vtn.get_events(self.program_id)
+            EVENT_LOG.vtn_events(events, program_id=self.program_id,
+                                 start_now=getattr(getattr(self, 'OADR3Config', None), 'events_start_now', None))
             if events:
                 timeSeries = events.getTimeSeries()
                 if not timeSeries:
@@ -580,8 +584,10 @@ class Oadr3ControllerNode(udi_interface.Node):
                     LOGGER.debug(ts)
 
                 self.scheduler.setTimeSeries(timeSeries)
+                self.clear_stale_dispatch(timeSeries)
             else: #@MICHEL HERE
                 self.scheduler.stop() # stop the scheduler if there are no events to avoid processing stale events
+                self.clear_stale_dispatch(None)
 
             return True
         except Exception as ex:
@@ -690,12 +696,52 @@ class Oadr3ControllerNode(udi_interface.Node):
             pass
         node.updatePrice(value, force)
         return value
-        
+
+    DISPATCH_UNIT_TO_KW = {'w': 0.001, 'watt': 0.001, 'watts': 0.001,
+                           'kw': 1.0, 'kilowatt': 1.0, 'kilowatts': 1.0,
+                           'mw': 1000.0, 'megawatt': 1000.0, 'megawatts': 1000.0}
+
+    def dispatch_to_kw(self, value, units):
+        """Returns value in kW, or None if the unit is missing or unknown"""
+        factor = self.DISPATCH_UNIT_TO_KW.get(str(units).strip().lower()) if units else None
+        if factor is None:
+            LOGGER.warning(f"DISPATCH_SETPOINT ignored: unsupported units '{units}'")
+            return None
+        return float(value) * factor
+
+    def show_dispatch(self, node, segment, value):
+        kw = self.dispatch_to_kw(value, segment.units)
+        EVENT_LOG.write('dispatch', action='ignored' if kw is None else 'shown', raw=value, units=segment.units, kw=kw)
+        if kw is None:
+            return
+        node.updateDispatch(kw, True)
+        self.dispatch_active = True
+
+    def clear_dispatch(self, node, reason='segment_end'):
+        if self.dispatch_active:
+            EVENT_LOG.write('dispatch', action='cleared', reason=reason)
+            node.updateDispatch(None, True)
+            self.dispatch_active = False
+
+    def clear_stale_dispatch(self, timeSeries):
+        """Clears the display when no dispatch segment covers the current time"""
+        if not self.dispatch_active:
+            return
+        from oadr30.datetime_util import get_current_utc_time
+        now = get_current_utc_time()
+        for ts in timeSeries or []:
+            if ts.getPayloadType() == 'DISPATCH_SETPOINT' and ts.getStartTime() <= now < ts.getEndTime():
+                return
+        node = self.getNode('oadr3ven')
+        if node:
+            self.clear_dispatch(node, 'stale')
+
     def scheduler_callback(self, segment):
         """
             Segment is ValuesMap
         """
         try:
+            EVENT_LOG.segment(segment, event_mode=str(self.event_mode), in_dr=self.isInDR)
             node = self.getNode('oadr3ven')
             if not node:
                 LOGGER.error('VEN node not found ...')
@@ -720,6 +766,8 @@ class Oadr3ControllerNode(udi_interface.Node):
                     price=self.update_price(node, self.last_price, True)
                     node.calculateGridStatus(price)
                     LOGGER.debug("DR ended!")
+                elif payloadType == 'DISPATCH_SETPOINT':
+                    self.clear_dispatch(node)
                 return
             
             values=segment.getValues()
@@ -730,6 +778,10 @@ class Oadr3ControllerNode(udi_interface.Node):
 
             if paylaodType == 'GHG':
                 node.updateGHG(values[0], True)
+                return
+
+            if payloadType == 'DISPATCH_SETPOINT':
+                self.show_dispatch(node, segment, values[0])
                 return
 
             if self.event_mode == EventMode.PRICE:
