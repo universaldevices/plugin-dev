@@ -4,7 +4,7 @@
     "GHG": 0,
     "CGS": 0,
     "PRPUSH": 0,
-    "DRPUSH": 1,
+    "DRPUSH": 0,
     "DEVOPT": 1,
     "mod_price_thold": 0.12,
     "high_price_thold": 0.16,
