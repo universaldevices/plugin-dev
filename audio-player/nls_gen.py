@@ -228,6 +228,8 @@ class NLSGenerator :
             last:int=0
             for index, music in enumerate(self.musicList):
                 if music == "n/a":
+                    nls.write(f"MPGNAME-{index} = n/a\n")
+                    last=index
                     continue
                 if music.endswith(".m3u"):
                     music = music[:-4]  # Remove the last 4 characters (.m3u)
