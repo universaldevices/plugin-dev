@@ -1,0 +1,89 @@
+--- a/nls_gen.py
++++ b/nls_gen.py
+@@ -228,6 +228,8 @@
+             last:int=0
+             for index, music in enumerate(self.musicList):
+                 if music == "n/a":
++                    nls.write(f"MPGNAME-{index} = n/a\n")
++                    last=index
+                     continue
+                 if music.endswith(".m3u"):
+                     music = music[:-4]  # Remove the last 4 characters (.m3u)
+--- a/ud_tts.py
++++ b/ud_tts.py
+@@ -67,24 +67,62 @@
+             LOGGER.error(str(ex))
+             return None
+ 
++    def sync_orphaned_files(self):
++        import glob
++        if not self.path or not os.path.isdir(self.path):
++            return
++        active_files = {d.name + "_t.mp3" for d in self.tts_directives}
++        existing_files = {os.path.basename(p) for p in glob.glob(os.path.join(self.path, "*_t.mp3"))}
++        removed = sorted(existing_files - active_files)
++        added = sorted(active_files - existing_files)
++        if not removed:
++            return
++        base_dir = os.path.dirname(os.path.abspath(self.path))
++        list_path = os.path.join(base_dir, "persist", "m.list")
++        if len(removed) == 1 and len(added) == 1 and os.path.exists(list_path):
++            old_name, new_name = removed[0], added[0]
++            with open(list_path, "r") as lf:
++                lines = [new_name if line.strip() == old_name else line.rstrip("\n") for line in lf]
++            with open(list_path, "w") as lf:
++                lf.write("\n".join(lines) + "\n")
++            LOGGER.info(f"Renamed TTS entry in m.list: {old_name} -> {new_name}")
++        elif os.path.exists(list_path):
++            removed_set = set(removed)
++            with open(list_path, "r") as lf:
++                lines = ["n/a" if line.strip() in removed_set else line.rstrip("\n") for line in lf]
++            with open(list_path, "w") as lf:
++                lf.write("\n".join(lines) + "\n")
++            LOGGER.info(f"Marked deleted TTS entries as n/a in m.list: {removed}")
++        for fname in removed:
++            for target in (
++                os.path.join(self.path, fname),
++                os.path.join(base_dir, "playlists", fname),
++                os.path.join(base_dir, "tmp_sounds", "iox48." + fname),
++            ):
++                if os.path.lexists(target):
++                    os.remove(target)
++                    LOGGER.info(f"Removed orphaned TTS file: {target}")
++
+     def generate_mp3_files(self):
+-        try:
+-            for directive in self.tts_directives: 
+-                LOGGER.debug(f'generating tts mp3 for {directive.name}')
+-                directive_path=self.path+'/'+directive.name+'_t.mp3'
+-                spoken=directive.spoken
+-                clang=directive.lang
++        import asyncio, inspect
++        self.sync_orphaned_files()
++        for directive in self.tts_directives:
++            try:
++                LOGGER.debug(f"generating tts mp3 for {directive.name}")
++                directive_path = self.path + "/" + directive.name + "_t.mp3"
++                spoken = directive.spoken
++                clang = directive.lang
+                 if directive.lang != directive.to_lang:
+                     translator = Translator()
+-                    spoken = translator.translate(directive.spoken, src=directive.lang, dest=directive.to_lang).text
+-                    clang=directive.to_lang
+-                
++                    res = translator.translate(directive.spoken, src=directive.lang, dest=directive.to_lang)
++                    if inspect.iscoroutine(res):
++                        res = asyncio.run(res)
++                    spoken = res.text
++                    clang = directive.to_lang
+                 tts = gTTS(spoken, lang=clang)
+                 tts.save(directive_path)
+-
+-        except Exception as ex:
+-            LOGGER.error(str(ex))
+-
++            except Exception as ex:
++                LOGGER.error(f"Error generating {directive.name}: {ex}")
+     @staticmethod
+     def make48K(path:str, temp_dir:str)-> bool:
+         if path == None or temp_dir == None :
