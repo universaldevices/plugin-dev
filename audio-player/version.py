@@ -1,1 +1,1 @@
-ud_plugin_version="1.5.0"
+ud_plugin_version="1.5.1"

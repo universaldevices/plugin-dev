@@ -891,12 +891,13 @@ def parameterHandler(params):
 
     tts=UDTTS(path)
     if tts.parse_params(params) != None:
-        tts.generate_mp3_files()
+        tts.generate_mp3_files(poly=polyglot)
 
     nlsGen.generate(path, stations)
     polyglot.updateProfile()
     addAudioNode("0")
-    polyglot.Notices.clear()
+    polyglot.Notices.delete('path')
+    polyglot.Notices.delete('stations')
 
 
 def poll(polltype):

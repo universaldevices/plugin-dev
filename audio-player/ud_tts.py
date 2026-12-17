@@ -52,12 +52,21 @@ class UDTTS:
         self.tts_directives=[UDTTSDirective]
 
     def parse_params(self, params, pattern=r'^tts_(.*)$'):
+        self.parse_errors = []
         if params == None:
             return None
         try:
             regex = re.compile(pattern)
             self.tts_directives=[]
             for key, spoken in params.items():
+                if not key or not str(key).strip():
+                    if spoken and str(spoken).strip():
+                        msg = f"Missing TTS key for value: '{spoken}'"
+                        LOGGER.error(msg)
+                        if not hasattr(self, 'parse_errors'):
+                            self.parse_errors = []
+                        self.parse_errors.append(msg)
+                    continue
                 if regex.match(key):
                     directive=UDTTSDirective(spoken)
                     if directive.parse_name(key):
@@ -103,9 +112,10 @@ class UDTTS:
                     os.remove(target)
                     LOGGER.info(f"Removed orphaned TTS file: {target}")
 
-    def generate_mp3_files(self):
+    def generate_mp3_files(self, poly=None):
         import asyncio, inspect
         self.sync_orphaned_files()
+        errors = list(getattr(self, 'parse_errors', []))
         for directive in self.tts_directives:
             try:
                 LOGGER.debug(f"generating tts mp3 for {directive.name}")
@@ -122,7 +132,14 @@ class UDTTS:
                 tts = gTTS(spoken, lang=clang)
                 tts.save(directive_path)
             except Exception as ex:
-                LOGGER.error(f"Error generating {directive.name}: {ex}")
+                msg = f"Error generating {directive.name}: {ex}"
+                LOGGER.error(msg)
+                errors.append(msg)
+        if poly is not None:
+            if errors:
+                poly.Notices["tts_error"] = " | ".join(errors)
+            else:
+                poly.Notices.delete("tts_error")
     @staticmethod
     def make48K(path:str, temp_dir:str)-> bool:
         if path == None or temp_dir == None :
